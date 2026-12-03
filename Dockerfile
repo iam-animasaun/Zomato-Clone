@@ -1,32 +1,30 @@
-# Use an official Node.js image as the base (LTS version for stability)
-FROM node:18-alpine AS builder
+# syntax=docker/dockerfile:1
 
-# Set the working directory inside the container
+# ---- Build stage: compile the React app into static files ----
+FROM node:18-alpine AS builder
 WORKDIR /app
 
-# Copy package.json and package-lock.json first (Leverage Docker cache)
-COPY package*.json ./
+# Copy only the dependency manifests first so this layer is cached
+# until package.json / package-lock.json change.
+COPY package.json package-lock.json ./
 
-# Install dependencies in a clean environment
-RUN npm ci --only=production
+# npm ci = install exactly what the lockfile says (reproducible).
+# Retries + a cache mount make flaky homelab networks survivable.
+RUN --mount=type=cache,target=/root/.npm \
+    npm config set fetch-retries 5 && \
+    npm config set fetch-retry-mintimeout 20000 && \
+    npm ci
 
-# Copy the rest of the application source code
 COPY . .
 
-# Build the React app
+# react-scripts 3 uses webpack 4, which needs the legacy OpenSSL provider
+# on Node 17+. Set only for the build stage; it never reaches the final image.
+ENV NODE_OPTIONS=--openssl-legacy-provider
 RUN npm run build
 
-# ---- Production Stage ----
-FROM node:18-alpine
+# ---- Runtime stage: static files served by nginx, no Node, no source ----
+FROM nginxinc/nginx-unprivileged:1.28-alpine
 
-# Set the working directory
-WORKDIR /app
-
-# Copy the built React app from the builder stage
-COPY --from=builder /app .
-
-# Expose the port the app runs on
-EXPOSE 3000
-
-# Start the application
-CMD ["npm", "start"]
+# Runs as a non-root user and listens on 8080 (non-root cannot bind port 80).
+COPY --from=builder /app/build /usr/share/nginx/html
+EXPOSE 8080
