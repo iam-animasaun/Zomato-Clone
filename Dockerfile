@@ -13,7 +13,14 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm config set fetch-retries 5 && \
     npm config set fetch-retry-mintimeout 20000 && \
-    npm ci
+    npm config set fetch-retry-maxtimeout 120000 && \
+    npm config set maxsockets 2 && \
+    for i in 1 2 3 4 5; do \
+        npm ci --no-audit --no-fund && exit 0; \
+        echo "npm ci failed (attempt $i), retrying in 10s..."; \
+        sleep 10; \
+    done; \
+    exit 1
 
 COPY . .
 
