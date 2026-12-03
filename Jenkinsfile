@@ -1,0 +1,58 @@
+pipeline {
+    agent { label 'jenins-agent' }
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    environment {
+        DOCKERHUB_REPO = 'olatomiwa17/zomato-clone'
+        DOCKER_BUILDKIT = '1'
+    }
+
+    stages {
+        stage('Git Checkout') {
+            steps {
+                checkout scm
+                script {
+                    // Immutable tag: build number + short commit SHA.
+                    def sha = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${sha}"
+                }
+                echo "Image will be ${env.DOCKERHUB_REPO}:${env.IMAGE_TAG}"
+            }
+        }
+
+        stage('Build Image') {
+            steps {
+                sh 'docker build -t "$DOCKERHUB_REPO:$IMAGE_TAG" .'
+            }
+        }
+
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                                                  usernameVariable: 'DH_USER',
+                                                  passwordVariable: 'DH_TOKEN')]) {
+                    // Single-quoted so Groovy never interpolates the secret;
+                    // the shell reads it from the masked environment variable.
+                    sh '''
+                        echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
+                        docker push "$DOCKERHUB_REPO:$IMAGE_TAG"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout || true'
+            sh 'docker image rm "$DOCKERHUB_REPO:$IMAGE_TAG" || true'
+        }
+    }
+}
