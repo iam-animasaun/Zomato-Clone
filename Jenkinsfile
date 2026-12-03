@@ -1,5 +1,5 @@
 pipeline {
-    agent { label 'jenins-agent' }
+    agent { label 'jenkins-agent' }
 
     options {
         timestamps()
