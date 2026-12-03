@@ -27,6 +27,11 @@ COPY . .
 # react-scripts 3 uses webpack 4, which needs the legacy OpenSSL provider
 # on Node 17+. Set only for the build stage; it never reaches the final image.
 ENV NODE_OPTIONS=--openssl-legacy-provider
+
+# react-scripts 3 refuses to build because package.json also lists eslint 8
+# (it expects eslint 5/6). Known, documented workaround; the real fix is
+# upgrading react-scripts to 5
+ENV SKIP_PREFLIGHT_CHECK=true
 RUN npm run build
 
 # ---- Runtime stage: static files served by nginx, no Node, no source ----
