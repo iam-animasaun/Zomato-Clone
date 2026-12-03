@@ -1,4 +1,4 @@
-# 🍽️ **Ziomato Clone: Secure Deployment with DevSecOps CI/CD**  
+# 🍽️ **Zomato Clone: Secure Deployment with DevSecOps CI/CD**  
 
 # Step 1: Fork and inspect the Zomato clone
 
