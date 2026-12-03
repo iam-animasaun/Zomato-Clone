@@ -1,4 +1,4 @@
-# 🍽️ **Zomato Clone: Secure Deployment with DevSecOps CI/CD**  
+# 🍽️ **Ziomato Clone: Secure Deployment with DevSecOps CI/CD**  
 
 ![Zomato Clone](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*X_hm5iF0NRjbOZHB6RQIFA.jpeg)  
 
