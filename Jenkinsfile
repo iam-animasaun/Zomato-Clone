@@ -47,7 +47,29 @@ pipeline {
                 }
             }
         }
+        stage('Install & Test') {
+            steps {
+                // Builds only the "test" stage of the Dockerfile: npm ci + unit tests
+                // on Node 18, the same toolchain as the production image.
+                sh 'docker build --target test -t "$DOCKERHUB_REPO:test-$IMAGE_TAG" .'
+            }
+            post {
+                always {
+                    sh 'docker image rm "$DOCKERHUB_REPO:test-$IMAGE_TAG" || true'
+                }
+            }
+        }
 
+        stage('OWASP Dependency-Check') {
+            steps {
+                // Report-only: the vulnerability database is refreshed by the separate
+                // dc-db-update job, so this stage runs with --noupdate to stay fast.
+                // CHANGE if needed: tool name from Manage Jenkins > Tools > Dependency-Check.
+                dependencyCheck additionalArguments: '--scan package-lock.json --format XML --format HTML --noupdate --data /home/jenkins/dc-data --disableNodeAudit --disableYarnAudit',
+                                odcInstallation: 'DP-Check'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
         stage('Build Image') {
             steps {
                 sh 'docker build -t "$DOCKERHUB_REPO:$IMAGE_TAG" .'
