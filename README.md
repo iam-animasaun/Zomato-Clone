@@ -71,11 +71,48 @@ Jenkins build #5 finished with `SUCCESS` and pushed
 - The final image contains no Node, no source code and runs as a non-root user.
 - `post` always runs `docker logout` and removes the local image to free disk space on the agent.
 
-## Known debt and things to watch
-- The regenerated lockfile may resolve `^` ranges (for example `sass`) to newer minor versions than the original lockfile.
-- No automated tests run yet; `npm run test:ci` is ready to be added as a stage.
-- Docker Hub rate limits pulls for unauthenticated users; the cluster may need an image pull secret later if the repository is private.
-- The Docker Hub token should be rotated periodically.
+# Step 3: SonarQube code analysis and quality gate
+
+## Goal
+Analyse the source code before any image is built, and stop the pipeline if the
+code does not meet the quality gate, so bad code never reaches Docker Hub.
+
+## Result
+Jenkins build #6 passed end to end: the SonarQube task finished with `SUCCESS`,
+the quality gate returned `OK`, and the image `olatomiwa17/zomato-clone:6-efb6b9a`
+was built and pushed.
+
+## What we added
+
+| File / setting | Purpose |
+|---|---|
+| `sonar-project.properties` | Project key `zomato-clone`, scans `src`, excludes `node_modules`, `build` and test files; contains no URL and no token |
+| `Jenkinsfile`: **SonarQube Analysis** stage | Runs the scanner through `withSonarQubeEnv`, so Jenkins supplies the server URL and token |
+| `Jenkinsfile`: **Quality Gate** stage | `waitForQualityGate abortPipeline: true` inside a 5-minute timeout |
+
+## How it works
+1. The scanner on the Jenkins agent reads the code and uploads the results to SonarQube.
+2. SonarQube processes them in the background (the log shows `IN_PROGRESS`, then `SUCCESS`).
+3. SonarQube calls the Jenkins webhook with the outcome, and the Quality Gate stage
+   continues or aborts the build depending on the result.
+
+The fact that the gate stage finished means the SonarQube-to-Jenkins webhook works.
+
+## Challenges and lessons
+
+| Problem | Cause | Solution / lesson |
+|---|---|---|
+| SonarQube was not running when we started | The compose stack had been brought down with `docker compose down` | `down` removes containers but keeps named volumes, so data survives. `down -v` would delete the volumes and the data. Start again with `docker compose up -d` after checking `docker volume ls` |
+| Resource pressure | SonarQube needs about 2.5 GB of the 7.5 GB RAM | Run it only while it is needed; stop it afterwards |
+
+## Things to understand about the gate
+- The default quality gate evaluates **new code**, not the whole codebase. A pass does
+  not mean the project has no issues; open the SonarQube dashboard to read the findings.
+- There are no automated tests yet, so coverage is 0%. The default gate does not fail
+  on that until a coverage condition is added.
+- Treat the gate as a baseline. Tightening it later (coverage, reliability and security
+  ratings) is a deliberate decision, not something that happens automatically.
 
 ## Next
-Step 3: add SonarQube code analysis with a quality gate (run on demand because of the RAM budget).
+Step 4: install dependencies with `npm ci`, run the tests with `npm run test:ci`, and add
+OWASP Dependency-Check, reusing the existing vulnerability database and API key.
