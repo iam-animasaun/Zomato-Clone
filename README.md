@@ -105,14 +105,54 @@ The fact that the gate stage finished means the SonarQube-to-Jenkins webhook wor
 | SonarQube was not running when we started | The compose stack had been brought down with `docker compose down` | `down` removes containers but keeps named volumes, so data survives. `down -v` would delete the volumes and the data. Start again with `docker compose up -d` after checking `docker volume ls` |
 | Resource pressure | SonarQube needs about 2.5 GB of the 7.5 GB RAM | Run it only while it is needed; stop it afterwards |
 
-## Things to understand about the gate
-- The default quality gate evaluates **new code**, not the whole codebase. A pass does
-  not mean the project has no issues; open the SonarQube dashboard to read the findings.
-- There are no automated tests yet, so coverage is 0%. The default gate does not fail
-  on that until a coverage condition is added.
-- Treat the gate as a baseline. Tightening it later (coverage, reliability and security
-  ratings) is a deliberate decision, not something that happens automatically.
+# Step 4: Dependency install, unit tests and OWASP Dependency-Check
+
+## Goal
+Fail early if dependencies are broken or tests fail, and produce a dependency
+vulnerability report, before any image is built or pushed.
+
+## Result
+Jenkins build #8 finished with `SUCCESS` and pushed `olatomiwa17/zomato-clone:8-992a98b`.
+
+Pipeline order so far:
+Git Checkout > SonarQube Analysis > Quality Gate > Install & Test >
+OWASP Dependency-Check > Build Image > Push to Docker Hub
+
+## Design decisions
+
+| Decision | Reason |
+|---|---|
+| Run `npm ci` and the tests **inside Docker** (a `test` stage in the `Dockerfile`) instead of on the agent | The agent has Node 22 but the production image uses Node 18; testing on a different version than the one that ships hides problems. It also leaves no root-owned `node_modules` in the Jenkins workspace |
+| `Dockerfile` split into `deps`, `test`, `builder` and runtime stages | `npm ci` runs once and is cached; the test stage is only built with `--target test`, so it never ends up in the production image |
+| `CI=true` and `npm run test:ci -- --passWithNoTests` | Jest runs once and exits instead of waiting in watch mode; the stage stays green if the repo has no test files |
+| Dependency-Check runs with `--noupdate` against a database kept fresh by the separate `dc-db-update` job | The first database download took about 14 minutes; refreshing it inside every build would make the pipeline unusably slow |
+| Dependency-Check is **report-only** (no failure threshold) | Its npm coverage is weak (see below), so a gate would give false confidence; we first need to see what it finds |
+| Scan `package-lock.json` only | It lists the exact installed versions and avoids scanning a huge `node_modules` tree |
+
+## Things to understand
+- **Why two scanners:** Dependency-Check matches library names against the NVD database.
+  Its npm and yarn audit analyzers are disabled, so it can miss vulnerabilities that
+  Trivy finds in the same lockfile. Comparing the two reports is part of the exercise.
+- **The database ages:** re-run `dc-db-update` periodically, otherwise the report is based on old data.
+- **Test coverage is still 0%:** the stage proves the tests run, not that the code is well tested.
+
+## Findings
+- **Dependency-Check:** "No Vulnerabilities Found". This is expected for an npm project here, not proof of a
+  clean dependency tree: the npm/yarn audit analyzers are disabled, so it can only match libraries by name.
+  `react-scripts` 5 also pulls in many old transitive packages, which Trivy should flag in the next step.
+- **Unit tests:** Jest reported "No tests found". The stage is green only because of `--passWithNoTests`,
+  so it proves the toolchain runs, not that the app is tested.
+
+## Challenges and solutions
+
+| Problem | Cause | Solution / lesson |
+|---|---|---|
+| Build #7 failed | CT 304 (SonarQube) had been stopped to free RAM, and the pipeline's analysis and quality-gate stages need the server | Start CT 304 before running the full pipeline; build #8 passed once it was up. The pipeline is correct to fail here: skipping a security gate should be a deliberate choice, not a side effect of a stopped container |
+| Limited RAM (7.5 GB) forces services to be stopped | SonarQube needs about 2.5 GB | Consider a `RUN_SONAR` build parameter (default on) so skipping the analysis is explicit and visible in the build record |
+
+## Follow-ups
+- Add at least one real test (for example, render `<App />` and assert it mounts) so the test stage means something.
 
 ## Next
-Step 4: install dependencies with `npm ci`, run the tests with `npm run test:ci`, and add
-OWASP Dependency-Check, reusing the existing vulnerability database and API key.
+Step 5: Trivy file-system scan of the repository, then Trivy image scan **before** the push,
+so a vulnerable image can be stopped before it reaches Docker Hub.
