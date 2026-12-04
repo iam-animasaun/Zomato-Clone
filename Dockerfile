@@ -38,6 +38,13 @@ RUN npm run build
 # ---- Runtime stage: static files served by nginx, no Node, no source ----
 FROM nginxinc/nginx-unprivileged:1.28-alpine
 
+# Pull in security fixes published after the base image was built
+# (Trivy flagged fixable CRITICAL findings in brotli, openssl and nginx).
+USER root
+RUN apk upgrade --no-cache
+# Back to the image's unprivileged user (UID 101, "nginx").
+USER 101
+
 # Runs as a non-root user and listens on 8080 (non-root cannot bind port 80).
 COPY --from=builder /app/build /usr/share/nginx/html
 EXPOSE 8080
