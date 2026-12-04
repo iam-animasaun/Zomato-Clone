@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# ---- Build stage: compile the React app into static files ----
-FROM node:18-alpine AS builder
+# ---- deps: install dependencies once; later stages reuse this cached layer ----
+FROM node:18-alpine AS deps
 WORKDIR /app
 
 # Copy only the dependency manifests first so this layer is cached
@@ -22,8 +22,17 @@ RUN --mount=type=cache,target=/root/.npm \
     done; \
     exit 1
 
+# ---- test: only built when requested with `docker build --target test` ----
+FROM deps AS test
 COPY . .
+ENV CI=true
+# CI=true makes Jest run once and exit; --passWithNoTests keeps the stage
+# green if the project has no test files yet.
+RUN npm run test:ci -- --passWithNoTests
 
+# ---- builder: compile the React app into static files ----
+FROM deps AS builder
+COPY . .
 RUN npm run build
 
 # ---- Runtime stage: static files served by nginx, no Node, no source ----
