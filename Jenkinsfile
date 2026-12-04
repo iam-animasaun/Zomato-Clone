@@ -9,6 +9,7 @@ pipeline {
     }
 
     environment {
+        // CHANGE: your Docker Hub username
         DOCKERHUB_REPO = 'olatomiwa17/zomato-clone'
         DOCKER_BUILDKIT = '1'
     }
@@ -19,10 +20,31 @@ pipeline {
                 checkout scm
                 script {
                     // Immutable tag: build number + short commit SHA.
+                    // Unlike "latest", it always points at one exact build.
                     def sha = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
                     env.IMAGE_TAG = "${env.BUILD_NUMBER}-${sha}"
                 }
                 echo "Image will be ${env.DOCKERHUB_REPO}:${env.IMAGE_TAG}"
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'sonar-scanner'
+                    withSonarQubeEnv('sonar-server') {
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                // Waits for SonarQube's webhook callback; fails the build if the gate fails.
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
             }
         }
 
@@ -32,6 +54,8 @@ pipeline {
             }
         }
 
+        // Later steps will insert SonarQube, OWASP and Trivy stages
+        // BEFORE the push, so a failing scan stops a bad image reaching the registry.
 
         stage('Push to Docker Hub') {
             steps {
