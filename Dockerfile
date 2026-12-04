@@ -36,10 +36,11 @@ COPY . .
 RUN npm run build
 
 # ---- Runtime stage: static files served by nginx, no Node, no source ----
-FROM nginxinc/nginx-unprivileged:1.28-alpine
+FROM nginxinc/nginx-unprivileged:1.30-alpine
 
-# Pull in security fixes published after the base image was built
-# (Trivy flagged fixable CRITICAL findings in brotli, openssl and nginx).
+# Pull in OS security fixes published after the base image was built
+# (this cleared the brotli and openssl findings Trivy reported).
+# The nginx fixes themselves come from the 1.30 branch, not from apk.
 USER root
 RUN apk upgrade --no-cache
 # Back to the image's unprivileged user (UID 101, "nginx").
