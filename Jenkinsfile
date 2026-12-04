@@ -70,15 +70,46 @@ pipeline {
                 dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
             }
         }
+        stage('Trivy FS Scan') {
+            steps {
+                // Report-only: scans the repo (package-lock.json) for vulnerable libraries
+                // and for committed secrets. The long timeout covers a slow database download.
+                sh '''
+                    trivy fs --scanners vuln,secret --severity HIGH,CRITICAL \
+                        --timeout 15m --format table --output trivy-fs.txt .
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-fs.txt', allowEmptyArchive: true
+                }
+            }
+        }
         stage('Build Image') {
             steps {
                 sh 'docker build -t "$DOCKERHUB_REPO:$IMAGE_TAG" .'
             }
         }
-
-        // Later steps will insert SonarQube, OWASP and Trivy stages
-        // BEFORE the push, so a failing scan stops a bad image reaching the registry.
-
+        stage('Trivy Image Scan') {
+            steps {
+                // Runs BEFORE the push, so a failing scan stops a bad image reaching Docker Hub.
+                // 1) full report of fixable HIGH/CRITICAL findings (never fails the build)
+                // 2) the gate: fails only on fixable CRITICAL findings
+                sh '''
+                    trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                        --timeout 15m --format table --output trivy-image.txt \
+                        "$DOCKERHUB_REPO:$IMAGE_TAG"
+                    trivy image --scanners vuln --severity CRITICAL --ignore-unfixed \
+                        --exit-code 1 --timeout 15m --quiet \
+                        "$DOCKERHUB_REPO:$IMAGE_TAG"
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-image.txt', allowEmptyArchive: true
+                }
+            }
+        }
         stage('Push to Docker Hub') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub',
