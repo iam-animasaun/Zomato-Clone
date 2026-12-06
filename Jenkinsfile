@@ -76,7 +76,7 @@ pipeline {
                 // and for committed secrets. The long timeout covers a slow database download.
                 sh '''
                     trivy fs --scanners vuln,secret --severity HIGH,CRITICAL \
-                        --timeout 15m --format table --output trivy-fs.txt .
+                        --timeout 45m --format table --output trivy-fs.txt .
                 '''
             }
             post {
