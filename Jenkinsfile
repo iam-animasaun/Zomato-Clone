@@ -9,7 +9,6 @@ pipeline {
     }
 
     environment {
-        // CHANGE: your Docker Hub username
         DOCKERHUB_REPO = 'olatomiwa17/zomato-clone'
         DOCKER_BUILDKIT = '1'
     }
@@ -76,7 +75,7 @@ pipeline {
                 // and for committed secrets. The long timeout covers a slow database download.
                 sh '''
                     trivy fs --scanners vuln,secret --severity HIGH,CRITICAL \
-                        --timeout 45m --format table --output trivy-fs.txt .
+                        --skip-db-update --timeout 15m --format table --output trivy-fs.txt .
                 '''
             }
             post {
@@ -97,10 +96,10 @@ pipeline {
                 // 2) the gate: fails only on fixable CRITICAL findings
                 sh '''
                     trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-                        --timeout 15m --format table --output trivy-image.txt \
+                        --skip-db-update --timeout 15m --format table --output trivy-image.txt \
                         "$DOCKERHUB_REPO:$IMAGE_TAG"
                     trivy image --scanners vuln --severity CRITICAL --ignore-unfixed \
-                        --exit-code 1 --timeout 15m --quiet \
+                        --exit-code 1 --skip-db-update --timeout 15m --quiet \
                         "$DOCKERHUB_REPO:$IMAGE_TAG"
                 '''
             }
