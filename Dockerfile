@@ -41,8 +41,10 @@ FROM nginxinc/nginx-unprivileged:1.30-alpine
 # Pull in OS security fixes published after the base image was built
 # (this cleared the brotli and openssl findings Trivy reported).
 # The nginx fixes themselves come from the 1.30 branch, not from apk.
+# upgrade is re-run at least once a day.
+ARG REFRESH_DATE=unset
 USER root
-RUN apk upgrade --no-cache
+RUN echo "OS packages refreshed on ${REFRESH_DATE}" && apk upgrade --no-cache
 # Back to the image's unprivileged user (UID 101, "nginx").
 USER 101
 
