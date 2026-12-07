@@ -86,7 +86,7 @@ pipeline {
         }
         stage('Build Image') {
             steps {
-                sh 'docker build -t "$DOCKERHUB_REPO:$IMAGE_TAG" .'
+                sh 'docker build --pull --build-arg REFRESH_DATE="$(date +%F)" -t "$DOCKERHUB_REPO:$IMAGE_TAG" .'
             }
         }
         stage('Trivy Image Scan') {
