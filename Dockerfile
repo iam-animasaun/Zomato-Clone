@@ -35,19 +35,25 @@ FROM deps AS builder
 COPY . .
 RUN npm run build
 
-# ---- Runtime stage: static files served by nginx, no Node, no source ----
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+# ---- Runtime stage: Alpine's own nginx package, running as a non-root user ----
+# Why not the nginx.org based nginxinc/nginx-unprivileged image? Its nginx is built into
+# the image and `apk upgrade` cannot update it, so a patched nginx only arrives when the
+# image is rebuilt (the 1.30 tag still shipped 1.30.6 after 1.30.7 was out). Alpine ships
+# patched nginx in its own repository, which `apk` can install the same day.
+FROM alpine:3.24
 
-# Pull in OS security fixes published after the base image was built
-# (this cleared the brotli and openssl findings Trivy reported).
-# The nginx fixes themselves come from the 1.30 branch, not from apk.
-# upgrade is re-run at least once a day.
+# Docker caches RUN layers while the text and base are unchanged, which would keep old
+# packages forever. The Jenkinsfile passes today's date, so this re-runs at least daily.
 ARG REFRESH_DATE=unset
-USER root
-RUN echo "OS packages refreshed on ${REFRESH_DATE}" && apk upgrade --no-cache
-# Back to the image's unprivileged user (UID 101, "nginx").
-USER 101
+RUN echo "OS packages refreshed on ${REFRESH_DATE}" && \
+    apk upgrade --no-cache && \
+    apk add --no-cache nginx && \
+    adduser -D -H -u 10101 -s /sbin/nologin webapp
 
-# Runs as a non-root user and listens on 8080 (non-root cannot bind port 80).
+COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=builder /app/build /usr/share/nginx/html
+
+# Numeric UID so Kubernetes can verify the container is non-root (runAsNonRoot).
+USER 10101
 EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]
