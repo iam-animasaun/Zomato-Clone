@@ -150,9 +150,43 @@ OWASP Dependency-Check > Build Image > Push to Docker Hub
 | Build #7 failed | CT 304 (SonarQube) had been stopped to free RAM, and the pipeline's analysis and quality-gate stages need the server | Start CT 304 before running the full pipeline; build #8 passed once it was up. The pipeline is correct to fail here: skipping a security gate should be a deliberate choice, not a side effect of a stopped container |
 | Limited RAM (7.5 GB) forces services to be stopped | SonarQube needs about 2.5 GB | Consider a `RUN_SONAR` build parameter (default on) so skipping the analysis is explicit and visible in the build record |
 
-## Follow-ups
-- Add at least one real test (for example, render `<App />` and assert it mounts) so the test stage means something.
+# Step 5: Trivy scanning (repository and image)
+
+## Goal
+Scan the repository and the built image for known vulnerabilities, and stop a
+vulnerable image from reaching Docker Hub.
+
+## Result
+Jenkins build #22 finished with `SUCCESS`. The Trivy image scan of
+`olatomiwa17/zomato-clone:22-b025523` (alpine 3.24.4) reported **0 vulnerabilities**, and the
+image was pushed.
+
+## What the pipeline does now
+
+| Stage | Behaviour |
+|---|---|
+| **Trivy FS Scan** | Scans the repo (`package-lock.json`) for HIGH/CRITICAL vulnerabilities and for committed secrets. Report-only; output archived as `trivy-fs.txt` |
+| **Trivy Image Scan** | Runs **before** the push. First a full report of fixable HIGH/CRITICAL findings (`trivy-image.txt`), then a gate that fails the build on any fixable CRITICAL finding |
+| Both scans | Use `--skip-db-update` (the database is refreshed by a separate job) and a 15-minute timeout |
+
+## Challenges and solutions
+
+| # | Problem | Cause | Solution |
+|---|---|---|---|
+| 1 | Gate stopped build #9: 9 fixable CRITICAL findings (brotli, OpenSSL, six nginx) | The `nginxinc/nginx-unprivileged:1.28-alpine` base was behind on fixes | Added `apk upgrade` (as root, then back to the unprivileged user): cleared brotli and OpenSSL. nginx remained |
+| 2 | nginx findings stayed after moving to the 1.30 branch (4 CRITICAL, nginx 1.30.6 installed, fix in 1.30.7) | The nginx in nginx.org-based images is built into the image, so `apk upgrade` cannot update it; a fix only arrives when the image is rebuilt. `--pull` and a daily cache-busting build argument did not help | Replaced the runtime stage with `alpine:3.24` plus Alpine's own `nginx` package, which Alpine patches in its repository |
+| 3 | The replacement needed a non-root nginx setup | Alpine's default config expects root and writes to root-owned directories | Added `nginx.conf`: port 8080, pid and temp files in `/tmp`, logs to stdout/stderr, numeric UID 10101 so Kubernetes can verify non-root. Config tested locally as an unprivileged user (200, 404, MIME types, headers, logging) |
+| 4 | Trivy database download kept failing | Unreliable connection: `mirror.gcr.io` stalled at 18% and timed out; `ghcr.io` died at 89% with an HTTP/2 `PROTOCOL_ERROR`; with HTTP/1.1 it ended with `unexpected EOF` at 23%. Trivy's download cannot resume, so every retry started from zero | A separate Jenkins job (`trivy-db-update`) downloads the same file from `ghcr.io` with `curl` using resumable range requests, verifies its sha256 and installs it into Trivy's cache. The partial download survives in the job workspace between runs |
+
+## Lessons
+- **A tag is not a guarantee.** A base-image tag can lag behind upstream fixes; check where a package comes from before assuming `apk upgrade` can fix it.
+- **Docker layer caching can hide updates.** A cached `apk upgrade` layer never re-runs; a build argument holding the date forces a daily refresh.
+- **Fix before you except.** Every gate failure here had a real fix; no exception file was needed.
+- **Separate slow downloads from the pipeline.** Like the Dependency-Check database, the Trivy database is refreshed by its own job so builds never wait on the network.
+
+## Known debt
+- The Trivy database ages: re-run `trivy-db-update` at the start of each work session, or results quietly use stale data.
+- `apk upgrade` plus an unpinned `alpine:3.24` base means image contents vary by build day; the Trivy gate is the safeguard.
 
 ## Next
-Step 5: Trivy file-system scan of the repository, then Trivy image scan **before** the push,
-so a vulnerable image can be stopped before it reaches Docker Hub.
+Step 6: a smoke test that starts the built image and checks it before the push, then Kubernetes deployment.
