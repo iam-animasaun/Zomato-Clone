@@ -118,9 +118,24 @@ pipeline {
                     NAME="smoke-${BUILD_NUMBER}"
                     docker rm -f "$NAME" > /dev/null 2>&1 || true
                     docker run -d --name "$NAME" -p 127.0.0.1::8080 "$DOCKERHUB_REPO:$IMAGE_TAG"
-                    PORT=$(docker port "$NAME" 8080/tcp | head -n1 | sed 's/.*://')
+
+                    PORT=""
+                    for i in $(seq 1 30); do
+                        if [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" != "true" ]; then
+                            echo "FAIL: the container stopped. Its logs:"
+                            docker logs --tail 30 "$NAME"
+                            exit 1
+                        fi
+                        PORT=$(docker port "$NAME" 8080/tcp | head -n1 | sed 's/.*://')
+                        if [ -n "$PORT" ] && curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/"; then
+                            break
+                        fi
+                        sleep 1
+                    done
+                    [ -n "$PORT" ] || { echo "FAIL: no host port was published"; exit 1; }
                     URL="http://127.0.0.1:${PORT}"
                     echo "Testing ${URL}"
+                    curl -fsS -o /dev/null "$URL/" || { echo "FAIL: nothing answered on ${URL} within 30 s"; exit 1; }
 
                     # 1. Wait (up to 30 s) for nginx to answer
                     for i in $(seq 1 30); do
