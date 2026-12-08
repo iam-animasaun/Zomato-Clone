@@ -53,6 +53,10 @@ RUN echo "OS packages refreshed on ${REFRESH_DATE}" && \
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=builder /app/build /usr/share/nginx/html
 
+# Fail the BUILD (not the running container) if nginx.conf is broken or was copied
+# incompletely. Runs as root, then removes the files the test creates in /tmp.
+RUN nginx -t -e stderr && rm -rf /tmp/*_temp /tmp/nginx.pid
+
 # Numeric UID so Kubernetes can verify the container is non-root (runAsNonRoot).
 USER 10101
 EXPOSE 8080
