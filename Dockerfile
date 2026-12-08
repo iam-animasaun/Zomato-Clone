@@ -60,4 +60,4 @@ RUN nginx -t -e stderr && rm -rf /tmp/*_temp /tmp/nginx.pid
 # Numeric UID so Kubernetes can verify the container is non-root (runAsNonRoot).
 USER 10101
 EXPOSE 8080
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["nginx", "-e", "stderr", "-g", "daemon off;"]
