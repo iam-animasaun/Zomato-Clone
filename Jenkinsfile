@@ -109,6 +109,58 @@ pipeline {
                 }
             }
         }
+        stage('Smoke Test') {
+            steps {
+                // Start the image we are about to publish and check that it really works.
+                // The port is chosen by Docker (127.0.0.1 only), so builds never clash.
+                sh '''
+                    set -eu
+                    NAME="smoke-${BUILD_NUMBER}"
+                    docker rm -f "$NAME" > /dev/null 2>&1 || true
+                    docker run -d --name "$NAME" -p 127.0.0.1::8080 "$DOCKERHUB_REPO:$IMAGE_TAG"
+                    PORT=$(docker port "$NAME" 8080/tcp | head -n1 | sed 's/.*://')
+                    URL="http://127.0.0.1:${PORT}"
+                    echo "Testing ${URL}"
+
+                    # 1. Wait (up to 30 s) for nginx to answer
+                    for i in $(seq 1 30); do
+                        curl -fsS -o /dev/null "$URL/" && break
+                        sleep 1
+                    done
+
+                    # 2. Home page: HTTP 200 and it references the compiled JavaScript bundle
+                    curl -fsS "$URL/" -o index.smoke.html
+                    JS=$(grep -oE '/static/js/[^"]+[.]js' index.smoke.html | head -n1)
+                    [ -n "$JS" ] || { echo "FAIL: index.html does not reference a /static/js bundle"; exit 1; }
+
+                    # 3. The bundle itself is served
+                    CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL$JS")
+                    [ "$CODE" = "200" ] || { echo "FAIL: $JS returned $CODE"; exit 1; }
+
+                    # 4. A missing file is a real 404, not the home page
+                    CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL/does-not-exist.js")
+                    [ "$CODE" = "404" ] || { echo "FAIL: missing file returned $CODE"; exit 1; }
+
+                    # 5. Security header is present
+                    curl -sI "$URL/" | grep -qi 'x-content-type-options: nosniff' || { echo "FAIL: security header missing"; exit 1; }
+
+                    # 6. The container does not run as root
+                    UID_IN=$(docker exec "$NAME" id -u)
+                    [ "$UID_IN" != "0" ] || { echo "FAIL: container runs as root"; exit 1; }
+
+                    echo "Smoke test passed (bundle ${JS}, uid ${UID_IN})"
+                '''
+            }
+            post {
+                always {
+                    sh '''
+                        docker logs --tail 30 "smoke-${BUILD_NUMBER}" || true
+                        docker rm -f "smoke-${BUILD_NUMBER}" || true
+                        rm -f index.smoke.html
+                    '''
+                }
+            }
+        }
         stage('Push to Docker Hub') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub',
