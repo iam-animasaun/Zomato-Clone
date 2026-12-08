@@ -128,11 +128,20 @@ pipeline {
                         sleep 1
                     done
 
-                    # 2. Home page: HTTP 200 and it references the compiled JavaScript bundle
+                    # 2. Home page: HTTP 200 and it references a compiled local JavaScript file
                     curl -fsS "$URL/" -o index.smoke.html
-                    JS=$(grep -oE '/static/js/[^"]+[.]js' index.smoke.html | head -n1)
-                    [ -n "$JS" ] || { echo "FAIL: index.html does not reference a /static/js bundle"; exit 1; }
-
+                    JS=$(grep -oE 'src="[^"]+[.]js"' index.smoke.html | grep -v 'http' | head -n1 | cut -d'"' -f2)
+                    if [ -z "$JS" ]; then
+                        echo "FAIL: index.html does not reference any local script. Page received:"
+                        head -c 1500 index.smoke.html
+                        echo
+                        echo "Files in the web root:"
+                        docker exec "$NAME" ls -la /usr/share/nginx/html
+                        exit 1
+                    fi
+                    JS=${JS#./}
+                    JS="/${JS#/}"
+                    
                     # 3. The bundle itself is served
                     CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL$JS")
                     [ "$CODE" = "200" ] || { echo "FAIL: $JS returned $CODE"; exit 1; }
