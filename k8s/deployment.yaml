@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zomato
+  namespace: zomato
+  labels:
+    app: zomato
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: zomato
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1            # start the new pod first...
+      maxUnavailable: 0      # ...and only then stop the old one (no downtime)
+  template:
+    metadata:
+      labels:
+        app: zomato
+    spec:
+      automountServiceAccountToken: false   # the app never talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10101                    # same numeric user the image runs as
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          # The pipeline replaces __IMAGE_TAG__ with the tag you chose (e.g. 25-1a2b3c4).
+          image: olatomiwa17/zomato-clone:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent     # tags are immutable (build number + commit)
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true    # nginx writes only to /tmp (mounted below)
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          readinessProbe:                   # traffic only after nginx answers
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:                    # restart the container if nginx stops answering
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

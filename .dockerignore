@@ -9,3 +9,5 @@ jenkinsfile
 *.md
 docs
 npm-debug.log
+k8s
+Jenkinsfile.*

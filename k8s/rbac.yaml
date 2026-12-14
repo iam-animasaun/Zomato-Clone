@@ -1,0 +1,54 @@
+# One-time admin setup (applied by you with your admin kubeconfig, NOT by the pipeline).
+# Creates the namespace and a deploy account that can only manage the zomato app in it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zomato
+  labels:
+    # Kubernetes itself rejects pods that are root, privileged or missing basic hardening.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-deployer
+  namespace: zomato
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zomato-deployer
+  namespace: zomato
+rules:
+  # create/update the app (no delete, no secrets, nothing outside this namespace)
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # read-only access so "rollout status" and failure diagnostics work
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zomato-deployer
+  namespace: zomato
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-deployer
+    namespace: zomato
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zomato-deployer

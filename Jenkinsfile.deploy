@@ -1,0 +1,85 @@
+// Deploy job: puts an image that is ALREADY on Docker Hub into the k3d cluster.
+// Create a separate Pipeline job (for example "zomato-deploy") with
+// "Pipeline script from SCM", script path "Jenkinsfile.deploy".
+// Keep it apart from the build pipeline so the cluster only needs to run when you deploy.
+pipeline {
+    
+    agent { label 'jenkins-agent' }
+
+    parameters {
+        string(name: 'IMAGE_TAG', defaultValue: '',
+               description: 'Tag already pushed to Docker Hub, e.g. 25-1a2b3c4')
+        string(name: 'VERIFY_URL', defaultValue: 'http://192.168.20.10:8082/',
+               description: 'URL to request after the rollout. Leave empty to skip the check.')
+    }
+
+    options {
+        timestamps()
+        timeout(time: 20, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        IMAGE_REPO = 'olatomiwa17/zomato-clone'
+    }
+
+    stages {
+        stage('Validate') {
+            steps {
+                sh '''
+                    set -eu
+                    # Only digits, a-f and "-" are allowed (build number + short commit SHA)
+                    case "$IMAGE_TAG" in
+                        ''|*[!0-9a-f-]*) echo "IMAGE_TAG must look like 25-1a2b3c4"; exit 1 ;;
+                    esac
+
+                    # Fail early if the tag does not exist on Docker Hub (public repo).
+                    # Network trouble is only a warning; a definite 404 is an error.
+                    CODE=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}" || true)
+                    echo "Docker Hub answered ${CODE} for ${IMAGE_REPO}:${IMAGE_TAG}"
+                    [ "$CODE" != "404" ] || { echo "Tag not found on Docker Hub"; exit 1; }
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                // The kubeconfig is a Secret file credential; kubectl reads $KUBECONFIG.
+                withCredentials([file(credentialsId: 'k8s-zomato', variable: 'KUBECONFIG')]) {
+                    sh '''
+                        set -eu
+                        sed "s|__IMAGE_TAG__|${IMAGE_TAG}|" k8s/deployment.yaml > rendered-deployment.yaml
+                        kubectl apply -f k8s/service.yaml
+                        kubectl apply -f rendered-deployment.yaml
+
+                        # The first pull from Docker Hub can be slow on this network.
+                        if ! kubectl -n zomato rollout status deployment/zomato --timeout=600s; then
+                            echo "Rollout did not finish. Pods:"
+                            kubectl -n zomato get pods -o wide
+                            echo "Details (look at Events at the bottom):"
+                            kubectl -n zomato describe pods -l app=zomato | tail -n 40
+                            exit 1
+                        fi
+                        kubectl -n zomato get deployment,pods,svc -o wide
+                    '''
+                }
+            }
+        }
+
+        stage('Verify') {
+            when { expression { return params.VERIFY_URL?.trim() } }
+            steps {
+                sh '''
+                    curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -o /dev/null "$VERIFY_URL"
+                    echo "OK: ${VERIFY_URL} answered"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'rm -f rendered-deployment.yaml'
+        }
+    }
+}
