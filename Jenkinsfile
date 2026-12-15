@@ -31,25 +31,25 @@ pipeline {
             }
         }
 
-        // stage('SonarQube Analysis') {
-        //    steps {
-        //        script {
-        //            def scannerHome = tool 'sonar-scanner'
-        //            withSonarQubeEnv('sonar-server') {
-        //                sh "${scannerHome}/bin/sonar-scanner"
-        //            }
-        //        }
-        //    }
-        // }
+        stage('SonarQube Analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'sonar-scanner'
+                    withSonarQubeEnv('sonar-server') {
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
 
-        //stage('Quality Gate') {
-        //    steps {
-        //        // Waits for SonarQube's webhook callback; fails the build if the gate fails.
-        //        timeout(time: 5, unit: 'MINUTES') {
-        //            waitForQualityGate abortPipeline: true
-        //        }
-        //    }
-       // }
+        stage('Quality Gate') {
+            steps {
+                // Waits for SonarQube's webhook callback; fails the build if the gate fails.
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
         stage('Install & Test') {
             steps {
                 // Builds only the "test" stage of the Dockerfile: npm ci + unit tests
