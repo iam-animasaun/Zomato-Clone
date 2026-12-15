@@ -11,6 +11,10 @@ pipeline {
     environment {
         DOCKERHUB_REPO = 'olatomiwa17/zomato-clone'
         DOCKER_BUILDKIT = '1'
+        // Local registry on the homelab network: deploys pull from here (fast, no internet).
+        // Docker Hub stays as the public copy.
+        LOCAL_REGISTRY = '192.168.20.90:5000'
+        LOCAL_IMAGE = '192.168.20.90:5000/zomato'
     }
 
     stages {
@@ -185,6 +189,15 @@ pipeline {
                 }
             }
         }
+        stage('Push to Local Registry') {
+            steps {
+                // The homelab registry has no authentication and is only reachable on the LAN.
+                sh '''
+                    docker tag "$DOCKERHUB_REPO:$IMAGE_TAG" "$LOCAL_IMAGE:$IMAGE_TAG"
+                    docker push "$LOCAL_IMAGE:$IMAGE_TAG"
+                '''
+            }
+        }
         stage('Push to Docker Hub') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub',
@@ -204,7 +217,7 @@ pipeline {
     post {
         always {
             sh 'docker logout || true'
-            sh 'docker image rm "$DOCKERHUB_REPO:$IMAGE_TAG" || true'
+            sh 'docker image rm "$DOCKERHUB_REPO:$IMAGE_TAG" "$LOCAL_IMAGE:$IMAGE_TAG" || true'
         }
     }
 }
