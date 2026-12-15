@@ -45,7 +45,7 @@ pipeline {
         stage('Deploy') {
             steps {
                 // The kubeconfig is a Secret file credential; kubectl reads $KUBECONFIG.
-                withCredentials([file(credentialsId: 'k8s-zomato', variable: 'KUBECONFIG')]) {
+                withCredentials([file(credentialsId: 'k3d-zomato', variable: 'KUBECONFIG')]) {
                     sh '''
                         set -eu
                         sed "s|__IMAGE_TAG__|${IMAGE_TAG}|" k8s/deployment.yaml > rendered-deployment.yaml
