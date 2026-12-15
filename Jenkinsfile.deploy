@@ -30,7 +30,7 @@ pipeline {
                     set -eu
                     # Only digits, a-f and "-" are allowed (build number + short commit SHA)
                     case "$IMAGE_TAG" in
-                        ''|*[!0-9a-f-]*) echo "IMAGE_TAG must look like 25-1a2b3c4"; exit 1 ;;
+                        ''|*[!0-9a-f-]*) echo "IMAGE_TAG must look like 25-1a2b3c4 , but got: [$IMAGE_TAG]"; exit 1 ;;
                     esac
 
                     # Fail early if the tag does not exist on Docker Hub (public repo).
