@@ -9,6 +9,8 @@ pipeline {
     parameters {
         string(name: 'IMAGE_TAG', defaultValue: '',
                description: 'Tag already pushed to Docker Hub, e.g. 25-1a2b3c4')
+        choice(name: 'IMAGE_SOURCE', choices: ['local-registry', 'dockerhub'],
+               description: 'Where the cluster pulls the image from. The local registry is fast; Docker Hub is the fallback if it is down.')
         string(name: 'VERIFY_URL', defaultValue: 'http://192.168.20.10:8082/',
                description: 'URL to request after the rollout. Leave empty to skip the check.')
     }
@@ -57,7 +59,13 @@ pipeline {
                 withCredentials([file(credentialsId: 'k3d-zomato', variable: 'KUBECONFIG')]) {
                     sh '''
                         set -eu
-                        sed "s|__IMAGE_TAG__|${IMAGE_TAG}|" k8s/deployment.yaml > rendered-deployment.yaml
+                        if [ "$IMAGE_SOURCE" = "dockerhub" ]; then
+                            IMAGE="${DOCKERHUB_IMAGE}:${IMAGE_TAG}"
+                        else
+                            IMAGE="${LOCAL_IMAGE}:${IMAGE_TAG}"
+                        fi
+                        echo "Deploying ${IMAGE}"
+                        sed "s|__IMAGE__|${IMAGE}|" k8s/deployment.yaml > rendered-deployment.yaml
                         kubectl apply -f k8s/service.yaml
                         kubectl apply -f rendered-deployment.yaml
 
