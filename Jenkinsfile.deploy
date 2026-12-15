@@ -21,6 +21,8 @@ pipeline {
 
     environment {
         IMAGE_REPO = 'olatomiwa17/zomato-clone'
+        LOCAL_IMAGE     = '192.168.20.90:5000/zomato'
+        LOCAL_REGISTRY  = '192.168.20.90:5000'
     }
 
     stages {
@@ -33,11 +35,18 @@ pipeline {
                         ''|*[!0-9a-f-]*) echo "IMAGE_TAG must look like 25-1a2b3c4 , but got: [$IMAGE_TAG]"; exit 1 ;;
                     esac
 
-                    # Fail early if the tag does not exist on Docker Hub (public repo).
-                    # Network trouble is only a warning; a definite 404 is an error.
-                    CODE=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/${IMAGE_REPO}/tags/${IMAGE_TAG}" || true)
-                    echo "Docker Hub answered ${CODE} for ${IMAGE_REPO}:${IMAGE_TAG}"
-                    [ "$CODE" != "404" ] || { echo "Tag not found on Docker Hub"; exit 1; }
+                    if [ "$IMAGE_SOURCE" = "dockerhub" ]; then
+                        IMAGE="${DOCKERHUB_IMAGE}:${IMAGE_TAG}"
+                        # Network trouble is only a warning; a definite 404 is an error.
+                        CODE=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/${DOCKERHUB_IMAGE}/tags/${IMAGE_TAG}" || true)
+                        echo "Docker Hub answered ${CODE} for ${IMAGE}"
+                        [ "$CODE" != "404" ] || { echo "Tag not found on Docker Hub"; exit 1; }
+                    else
+                        IMAGE="${LOCAL_IMAGE}:${IMAGE_TAG}"
+                        # The registry is on the LAN, so if it does not answer something is wrong.
+                        curl -fsS -m 10 "http://${LOCAL_REGISTRY}/v2/zomato/tags/list" | grep -q "$IMAGE_TAG" || { echo "Tag ${IMAGE_TAG} not found in the local registry (is it running, and did the build pipeline reach the local push?)"; exit 1; }
+                        echo "Found ${IMAGE}"
+                    fi
                 '''
             }
         }
