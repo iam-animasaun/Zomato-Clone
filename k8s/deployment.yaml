@@ -29,8 +29,10 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          # The pipeline replaces __IMAGE_TAG__ with the tag you chose (e.g. 25-1a2b3c4).
-          image: olatomiwa17/zomato-clone:__IMAGE_TAG__
+           # The deploy job replaces __IMAGE__ with the full image reference it was asked to
+          # deploy, e.g. 192.168.20.90:5000/zomato:26-49a9079 (local registry) or
+          # olatomiwa17/zomato-clone:26-49a9079 (Docker Hub).
+          image: __IMAGE__
           imagePullPolicy: IfNotPresent     # tags are immutable (build number + commit)
           ports:
             - name: http
