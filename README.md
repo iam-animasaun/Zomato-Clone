@@ -184,9 +184,102 @@ image was pushed.
 - **Fix before you except.** Every gate failure here had a real fix; no exception file was needed.
 - **Separate slow downloads from the pipeline.** Like the Dependency-Check database, the Trivy database is refreshed by its own job so builds never wait on the network.
 
-## Known debt
-- The Trivy database ages: re-run `trivy-db-update` at the start of each work session, or results quietly use stale data.
-- `apk upgrade` plus an unpinned `alpine:3.24` base means image contents vary by build day; the Trivy gate is the safeguard.
+# Step 6: Smoke test the image before it is pushed
+
+## Goal
+Prove that the exact image about to be published starts, serves the app and runs as a
+non-root user, so a broken image never reaches Docker Hub.
+
+## Result
+In Jenkins build #25 the **Smoke Test** stage passed (`Smoke test passed (bundle
+/static/js/main.bec55dca.js, uid 10101)`) and the pipeline moved on to the push stage.
+
+Pipeline order now:
+Git Checkout > SonarQube Analysis > Quality Gate > Install & Test > OWASP Dependency-Check >
+Trivy FS Scan > Build Image > Trivy Image Scan > **Smoke Test** > Push to Docker Hub
+
+## What the stage does
+It starts the built image with a Docker-chosen port bound to `127.0.0.1` (so concurrent builds
+never clash), then checks:
+
+1. The container stays running and answers HTTP (waits up to 30 seconds).
+2. The home page references a local JavaScript file.
+3. That JavaScript file is served with HTTP 200.
+4. A missing file returns a real 404 (not the home page).
+5. The `X-Content-Type-Options: nosniff` header is present.
+6. The process inside the container runs as a non-root user.
+
+On success or failure it prints the container logs and removes the container.
+
+## Challenges and solutions
+
+| # | Problem | Cause | Solution |
+|---|---|---|---|
+| 1 | Build #24: "index.html does not reference any local script"; the page printed was an Apache "It works" page | Two faults at once. The container had crashed because the `nginx.conf` copy in the fork was incomplete (`unexpected end of file` at line 45; the original is 42 lines and ends with `}`). With the container dead, Docker published no port, the `PORT` variable was empty, and `http://127.0.0.1:` means port 80, where an unrelated Apache server runs on the agent | Fixed both (see next rows) |
+| 2 | The test requested a URL without proving the container was alive or that the port was known | Missing guard in the script | The wait loop now checks on every attempt that the container is running (printing its logs and failing if not), and refuses to make any request until a port number exists |
+| 3 | A broken or half-pasted `nginx.conf` was only discovered when the container was run | The config was never validated at build time | The `Dockerfile` runs `nginx -t` during the build, so a bad config fails the build immediately with nginx's own message and line number |
+| 4 | Start-up warning: `could not open error log file ... /var/lib/nginx/logs/error.log (Permission denied)` | nginx tries its built-in default log path before it reads the config; the non-root user cannot write there | `error_log stderr` in `nginx.conf` and `-e stderr` in the start command. The warning is cosmetic: request and error logging work and go to the container's stdout/stderr (see the access-log lines in the build log) |
+
+## Lessons
+- **A test must prove it is testing the right thing.** An empty variable silently pointed the test at a different server. A check that fails for the wrong reason, or worse passes against the wrong target, is dangerous.
+- **Fail early and loudly.** Validating `nginx.conf` at build time turns a runtime crash into a build error with a line number.
+- **Copy and paste is a failure point.** When files are moved by hand, compare the line count and let the build validate them.
+- **Print evidence on failure.** Showing the received page and the container logs made the diagnosis possible from the build log alone.
+
+## Known debt and follow-ups
+- The smoke test runs on the agent's loopback and checks one page; it does not test the deployed cluster.
+- The cosmetic start-up warning may still appear; it can be removed by giving nginx a writable or symlinked default log path if it becomes annoying.
+- The lockfile scan result from `trivy-fs.txt` is still to be recorded in the Step 5 README.
+- Images are tagged with build number and commit SHA only; no `latest` tag is published, by design.
+
+# Step 7: Deploy the image to the Kubernetes (k3d) cluster
+
+## Goal
+Deploy an image that is already on Docker Hub into the homelab cluster, with the least privilege
+possible, and confirm that the app is reachable.
+
+## Result
+The Zomato clone runs in the `zomato` namespace (pod `zomato-66b57548f6-ddmdr`, image
+`olatomiwa17/zomato-clone:26-49a9079`, node `k3d-k3s-default-server-0`) and loads in a browser at
+`http://192.168.20.10:8082`. The pod events show: Scheduled, Pulling, Pulled (image size about 11 MB,
+**4 min 19 s** on this network), Created, Started.
+
+## What was built
+
+| File / object | Purpose |
+|---|---|
+| `k8s/rbac.yaml` | One-time admin setup: namespace `zomato` with the `restricted` pod-security level, ServiceAccount `jenkins-deployer`, and a namespaced Role that can create/update Deployments and Services and read pods and events. It cannot delete, read secrets or touch other namespaces |
+| `k8s/deployment.yaml` | 1 replica, rolling update with `maxUnavailable: 0`, non-root user 10101, all capabilities dropped, read-only root filesystem (nginx writes only to a small `/tmp` volume), CPU/memory requests and limits, readiness and liveness probes, no service-account token mounted |
+| `k8s/service.yaml` | NodePort service (port 80 to container port 8080) |
+| `k8s/make-deployer-kubeconfig.sh` | Builds a kubeconfig for the deploy account with a **30-day token**; re-run to renew |
+| `Jenkinsfile.deploy` | Separate job `zomato-deploy`: parameters `IMAGE_TAG` and `VERIFY_URL`; validates the tag, checks Docker Hub, applies the manifests, waits for the rollout, prints diagnostics on failure, then requests the app URL |
+| Jenkins credential `k8s-zomato` | Secret-file credential holding the deployer kubeconfig |
+
+The deploy job is separate from the build pipeline so the cluster only has to run when you deploy
+(RAM is limited to 7.5 GB).
+
+## Challenges and solutions
+
+| # | Problem | Cause | Solution |
+|---|---|---|---|
+| 1 | First run: `IMAGE_TAG: parameter not set` | Jenkins learns a pipeline's parameters from the Jenkinsfile only after it has run once, so the first build had none | Use **Build with Parameters** afterwards; the Validate stage now fails with a plain message if the tag is empty |
+| 2 | Validate rejected the tag | The check accepts only a build number plus a lowercase hex commit ID (for example `26-49a9079`), so values such as `latest` are refused | The stage now trims spaces, accepts a pasted `repo:tag` and prints the rejected value |
+| 3 | Docker Hub check printed `000` | The request timed out on this network (no answer at all, not a 404) | By design only a definite 404 fails the stage; later the check returned 200. The real test is the image pull |
+| 4 | Deploy stage failed instantly, Verify skipped | The credential `k8s-zomato` did not exist yet or was the wrong kind, so Jenkins could not bind it | Create it as a **Secret file** with the exact ID after applying the RBAC and generating the kubeconfig |
+| 5 | Image pull took 4 min 19 s for an 11 MB image | Slow connection from the cluster to Docker Hub | The rollout waits up to 10 minutes; see the follow-up below |
+
+## Best practices applied
+- Least privilege: namespaced Role, no delete, no secrets, short-lived (30-day) token.
+- Kubernetes enforces `restricted` pod security on the namespace; the pod meets it (non-root, no privilege escalation, capabilities dropped, seccomp default).
+- Immutable image tags; the deploy job takes a tag as a parameter, so rollbacks are a re-run with an older tag.
+- Resource limits and probes, rolling update without downtime.
+- Diagnostics (pods and events) printed automatically when a rollout fails.
+
+## Known debt and follow-ups
+- The kubeconfig token expires after 30 days; re-run `make-deployer-kubeconfig.sh` and replace the Jenkins credential.
+- Slow pulls: consider also pushing images to the local registry on the network and pulling from it in the cluster, keeping Docker Hub as the public copy.
+- The NodePort in `k8s/service.yaml` must match the host-port mapping of the k3d cluster; keep the repo file in sync with what is actually deployed.
+- One replica only: a pod restart or a rollout causes no downtime during updates, but a node failure would.
 
 ## Next
-Step 6: a smoke test that starts the built image and checks it before the push, then Kubernetes deployment.
+Step 8: monitoring with the existing Prometheus and Grafana (pipeline and app health)
