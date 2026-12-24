@@ -1,0 +1,79 @@
+// Utility job: copy a third-party image (for example grafana/grafana) into the local registry,
+// so the cluster pulls it over the LAN instead of from Docker Hub over a flaky connection.
+// Create a Pipeline job (for example "mirror-image") with "Pipeline script from SCM",
+// script path "Jenkinsfile.mirror", and run it with "Build with Parameters".
+pipeline {
+    
+    agent { label 'jenkins-agent' }
+
+    parameters {
+        string(name: 'SOURCE_IMAGE', defaultValue: 'grafana/grafana:latest',
+               description: 'Image to copy, e.g. grafana/grafana:latest')
+        string(name: 'TARGET_NAME', defaultValue: 'grafana',
+               description: 'Repository name to use in the local registry, e.g. grafana')
+        string(name: 'TARGET_TAG', defaultValue: '',
+               description: 'Tag to publish. Leave empty to use the current date, which gives a fixed snapshot.')
+    }
+
+    options {
+        timestamps()
+        timeout(time: 60, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        LOCAL_REGISTRY = '192.168.20.90:5000'
+    }
+
+    stages {
+        stage('Validate') {
+            steps {
+                script {
+                    if (!params.SOURCE_IMAGE?.trim() || !params.TARGET_NAME?.trim()) {
+                        error('SOURCE_IMAGE or TARGET_NAME is missing. If this was the first run, Jenkins has only just learned the parameters: click "Build with Parameters".')
+                    }
+                }
+                sh '''
+                    set -eu
+                    case "$SOURCE_IMAGE" in ''|*[!A-Za-z0-9._:/@-]*) echo "SOURCE_IMAGE has unexpected characters: [$SOURCE_IMAGE]"; exit 1 ;; esac
+                    case "$TARGET_NAME"  in ''|*[!a-z0-9._/-]*)      echo "TARGET_NAME has unexpected characters: [$TARGET_NAME]"; exit 1 ;; esac
+                '''
+            }
+        }
+
+        stage('Pull') {
+            steps {
+                // Docker keeps layers that were already downloaded, so each retry continues
+                // with what is still missing.
+                retry(6) {
+                    sh 'docker pull "$SOURCE_IMAGE"'
+                }
+            }
+        }
+
+        stage('Push to local registry') {
+            steps {
+                sh '''
+                    set -eu
+                    TAG="${TARGET_TAG:-}"
+                    [ -n "$TAG" ] || TAG=$(date +%F)
+                    TARGET="${LOCAL_REGISTRY}/${TARGET_NAME}:${TAG}"
+                    docker tag "$SOURCE_IMAGE" "$TARGET"
+                    docker push "$TARGET"
+                    echo "Source digest: $(docker image inspect --format '{{index .RepoDigests 0}}' "$SOURCE_IMAGE")"
+                    echo "=============================================="
+                    echo "Mirrored image: ${TARGET}"
+                    echo "=============================================="
+                    echo "$TARGET" > mirrored-image.txt
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker image prune -f > /dev/null 2>&1 || true'
+            archiveArtifacts artifacts: 'mirrored-image.txt', allowEmptyArchive: true
+        }
+    }
+}
