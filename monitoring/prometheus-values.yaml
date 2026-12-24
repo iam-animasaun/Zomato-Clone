@@ -1,0 +1,33 @@
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+kube-state-metrics:
+  enabled: true
+
+# ADDED: also collect the Jenkins pipeline metrics (Prometheus metrics plugin).
+# 192.168.20.32:8080 is the Jenkins controller; the plugin serves /prometheus/.
+extraScrapeConfigs: |
+  - job_name: jenkins
+    metrics_path: /prometheus/
+    static_configs:
+      - targets: ["192.168.20.32:8080"]
+        labels:
+          instance: jenkins-master
+
+server:
+  retention: 3d
+  global:
+    scrape_interval: 60s
+    evaluation_interval: 60s
+  persistentVolume:
+    enabled: true
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
