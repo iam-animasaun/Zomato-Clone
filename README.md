@@ -281,5 +281,45 @@ The deploy job is separate from the build pipeline so the cluster only has to ru
 - The NodePort in `k8s/service.yaml` must match the host-port mapping of the k3d cluster; keep the repo file in sync with what is actually deployed.
 - One replica only: a pod restart or a rollout causes no downtime during updates, but a node failure would.
 
+# Step 9: Monitoring with Prometheus and Grafana
+
+## Goal
+See at a glance whether the pipeline is healthy and whether the deployed app is running, using the
+Prometheus and Grafana that already live in the `monitoring` namespace.
+
+## Result
+Grafana is running again (from an image mirrored into the local registry) and the **Zomato app**
+dashboard is live: **Pods ready shows 1**.
+
+| Dashboard | Source of the data | Status |
+|---|---|---|
+| `zomato-app-dashboard.json` (pods ready, desired vs available replicas, restarts, deployed image, memory vs limit, CPU) | kube-state-metrics and the container metrics Kubernetes already exposes; no new component | Working |
+| `zomato-pipeline-dashboard.json` (last result, success/failed counts, health score, duration per Jenkins job) | Jenkins Prometheus metrics plugin, scraped by the new `jenkins` job in `prometheus-values.yaml` | To confirm: `up{job="jenkins"}` returns 1 in Grafana Explore |
+
+## Design decisions
+- **No extra probe.** kube-state-metrics was already enabled, so pod readiness, restarts and the running image tag come for free. A separate HTTP probe would have used memory that the 7.5 GB host does not have to spare.
+- **Everything as files.** Dashboards are JSON files and Prometheus is configured through `prometheus-values.yaml`, so the setup can be recreated and reviewed in Git.
+- **Lean settings kept:** 60-second scrape interval, 3-day retention, 2 GiB volume, Alertmanager and node-exporter off.
+
+## Challenges and solutions
+
+| # | Problem | Cause | Solution |
+|---|---|---|---|
+| 1 | Grafana pod in `ImagePullBackOff` | The manifest used `grafana/grafana:latest`. Kubernetes contacts the registry on every start for a `latest` tag, and Docker Hub is unreliable from here | Pin a specific image, set `imagePullPolicy: IfNotPresent`, and serve it from the local registry. Added `strategy: Recreate` because the data volume is ReadWriteOnce |
+| 2 | The `mirror-image` job failed: `read tcp ... connection timed out` | Large Docker Hub layers do not finish over this connection; a partly downloaded layer restarts | More retries and a longer limit (completed layers are kept between attempts); as a reliable alternative, copy the image from a better-connected machine with `skopeo copy --dest-tls-verify=false` straight into the local registry |
+| 3 | `helm upgrade` failed: conflict with `kubectl-edit` on `.data.prometheus.yml` | The live Prometheus config had been edited by hand, so Kubernetes would not let Helm overwrite a field owned by another tool | Back up the ConfigMap, check which scrape jobs exist, then upgrade with `--force-conflicts`; from now on change the configuration only through the values file |
+
+## Lessons
+- **`latest` is not just unpinned, it is unreliable on a flaky network:** it forces a registry lookup on every pod start.
+- **Mirror what you depend on.** A local copy of each third-party image removes the internet from start-up.
+- **Pick one owner per setting.** Mixing `kubectl edit` with Helm leads to conflicts; the values file is the single source of truth.
+
+## Known debt
+- No alerting: Alertmanager is disabled to save memory, so a failure shows on the dashboard but nothing notifies you.
+- Dashboards are imported by hand; they could be provisioned automatically from a ConfigMap.
+- Prometheus keeps 3 days of data, so long-term trends are not visible.
+- Grafana is reached through the existing port mapping or port-forward at `192.168.20.10:3000`; if it is a port-forward it must be restarted after the pod restarts.
+- Prometheus and Grafana images should be updated deliberately (mirror a new version, change the tag), not automatically.
+
 ## Next
-Step 8: monitoring with the existing Prometheus and Grafana (pipeline and app health)
+Step 10: Terraform, to describe the CI containers on Proxmox as code.
