@@ -1,5 +1,7 @@
 # Zomato clone: DevSecOps CI/CD on a Proxmox homelab
 
+![Zomato home](home-page.png)
+
 A React app (Zomato clone) built, scanned, tested, published and deployed by Jenkins on a
 single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **before** an image is published.
 
@@ -46,6 +48,8 @@ single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **bef
 | `k8s/` | `rbac.yaml`, `deployment.yaml`, `service.yaml`, `make-deployer-kubeconfig.sh` |
 | `monitoring/` | `prometheus-values.yaml`, `grafana.yaml`, two Grafana dashboards (JSON) |
 | `README-step-01.md` to `README-step-10.md` | What was done in each step and the problems solved |
+
+![Grafana-page](grafana.png)
 
 ## How the original AWS design maps to the homelab
 
