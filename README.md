@@ -321,5 +321,45 @@ dashboard is live: **Pods ready shows 1**.
 - Grafana is reached through the existing port mapping or port-forward at `192.168.20.10:3000`; if it is a port-forward it must be restarted after the pod restarts.
 - Prometheus and Grafana images should be updated deliberately (mirror a new version, change the tag), not automatically.
 
+# Step 10: Infrastructure as Code with Terraform
+
+## Goal
+Describe the CI infrastructure on Proxmox as code, so the containers can be reviewed, versioned and
+recreated, instead of existing only as hand-made objects.
+
+## Result
+The SonarQube container (CT 304) is now managed by Terraform. It was **imported** into the existing Terraform
+project (Proxmox provider, remote state in Garage), not recreated, so the running container and its data were
+left untouched. The import worked.
+
+## Approach
+- Extend the project that already provisions the Jenkins and Ansible containers, with the same provider,
+  backend and coding style, instead of starting a second project with its own state.
+- The container was created by hand earlier (the original CT 301 was repurposed as CT 304; the only manual
+  change inside it was a new user). Terraform manages the container, not what is inside the operating system,
+  so that user stays outside Terraform.
+- Use `terraform import <resource address> <node>/304` to attach the real container to the code, then adjust
+  the code until `terraform plan` shows no unwanted change.
+
+## Safety rules followed
+| Rule | Why |
+|---|---|
+| Snapshot or back up CT 304 in Proxmox and save a copy of the state (`terraform state pull`) before starting | An undo for the container and for Terraform's records |
+| Never change `vm_id` on an existing resource; remove the old address from state (`terraform state rm`) and import under the new ID | A changed ID makes Terraform plan a replacement, that is destroy and create |
+| Read the last line of every plan and search it for `must be replaced` / `destroy` | A replacement of CT 304 would delete SonarQube's data |
+| `lifecycle { prevent_destroy = true }` while learning | Terraform refuses any plan that would delete the container |
+| `ignore_changes` only for values the provider cannot read back (for example initial passwords, the `clone` block) | Keeps the plan clean without hiding real drift |
+| Secrets, `*.tfvars`, `.terraform/` and state files stay out of Git | Credentials and state can contain secrets |
+| Enable `use_lockfile = true` in the S3 backend if the Terraform version supports it | Prevents two runs from writing the state at once |
+
+## Lessons
+- **Import before you apply.** For infrastructure that already exists, the first goal is a plan with zero
+  changes, not a successful `apply`.
+- **Plans are contracts.** The summary line and any "replace" or "destroy" wording are the part to read carefully.
+- **Code describes, it does not guess.** Fields Terraform cannot read back must be ignored deliberately, not silently.
+
+## Known debt
+- Software inside the containers (Docker Compose for SonarQube, Jenkins settings) is not covered by Terraform; Ansible would be the next tool for that.
+
 ## Next
-Step 10: Terraform, to describe the CI containers on Proxmox as code.
+Final summary of the whole project: `README-project-summary.md`.
