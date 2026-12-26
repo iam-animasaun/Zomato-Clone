@@ -71,11 +71,10 @@ single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **bef
 7. **Pin versions and mirror dependencies.** `latest` tags and remote pulls fail on a flaky network.
 8. **Keep one owner per setting.** Mixing `kubectl edit` with Helm caused a conflict; the values file is the source of truth.
 9. **Import before you apply** when bringing existing infrastructure under Terraform.
-10. **Keep the repository equal to reality** (the NodePort mismatch would have broken access on the next deploy).
+.
 
 ## Known debt and ideas for later
-- Confirm the Jenkins metrics reach Prometheus (`up{job="jenkins"}`) so the pipeline dashboard fills in.
-- Record the Trivy filesystem finding count in `README-step-05.md` and compare it with Dependency-Check's zero.
+
 - Add real tests beyond the single smoke test, then import coverage into SonarQube.
 - Alerting is off (Alertmanager disabled for RAM); failures are visible only on dashboards.
 - The Trivy and Dependency-Check databases age: refresh them at the start of each work session.
