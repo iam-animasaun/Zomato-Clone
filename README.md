@@ -7,6 +7,8 @@ single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **bef
 
 ## Architecture
 
+![Zomato home](proxmox.png)
+
 | Role | Where it runs | Notes |
 |---|---|---|
 | Jenkins controller | LXC container (CT 302) | Pipelines and credentials |
