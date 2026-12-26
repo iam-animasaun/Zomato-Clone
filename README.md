@@ -61,7 +61,7 @@ single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **bef
 | Deploy to a container | Deploy to Kubernetes with a least-privilege account |
 | Prometheus and Grafana | Same, kept lean for the RAM budget |
 
-## Lessons learned (the short list)
+## Lessons learned
 1. **Read the files you are given.** The repo's `jenkinsfile` was for MuleSoft and its Dockerfile ran a dev server.
 2. **Fix the cause, not the symptom.** Skipping a preflight check hid a real version mismatch; upgrading `react-scripts` fixed it.
 3. **A base-image tag can lag.** `apk upgrade` cannot update software built into an image; switching the nginx source fixed what retries could not.
