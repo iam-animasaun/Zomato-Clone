@@ -1,0 +1,3 @@
+[submodule "terraform-proxmox"]
+	path = terraform-proxmox
+	url = https://github.com/iam-animasaun/terraform-proxmox.git
