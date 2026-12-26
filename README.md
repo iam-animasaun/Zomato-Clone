@@ -13,7 +13,7 @@ single Proxmox laptop (7.5 GB RAM), with no AWS. Every security check runs **bef
 |---|---|---|
 | Jenkins controller | LXC container (CT 302) | Pipelines and credentials |
 | Jenkins agent | LXC container (CT 303) | Docker, Trivy, scanners; runs the builds |
-| SonarQube | LXC container (CT 304), Docker Compose | Imported into Terraform; started only when needed (about 2.5 GB RAM) |
+| SonarQube | LXC container (CT 301), Docker Compose | Imported into Terraform; started only when needed (about 2.5 GB RAM) |
 | Local registry | `192.168.20.90:5000` | Plain HTTP, LAN only; deploys pull from here |
 | Docker Hub | `olatomiwa17/zomato-clone` | Public copy of every released image |
 | Kubernetes | k3d cluster, namespace `zomato` | Restricted pod security; app on host port 8082 |
